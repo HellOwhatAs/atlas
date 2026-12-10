@@ -1,4 +1,5 @@
 use super::*;
+use super::material::LodColor;
 
 impl Colors {
     /// 11cd443 returns heights and complete top block states in one client call.
@@ -22,6 +23,7 @@ struct Top {
     state: u32,
     height: i16,
     estimate: u8,
+    snow_expected: bool,
 }
 
 pub(super) struct Unresolved {
@@ -54,7 +56,7 @@ pub(super) struct TileReader {
     materials: super::material::Materials,
     next_registry_step: u64,
     // Independent matching columns vote on the map colour of a session-local material ID.
-    learned: HashMap<u32, (u8, u8)>,
+    learned: HashMap<u32, (LodColor, u8)>,
 }
 
 const LAST_LEVEL: u8 = 22;
@@ -75,6 +77,12 @@ fn biome_color(dim: &str, biome: &str) -> u8 {
         return match name { "warped_forest" => 55, "soul_sand_valley" => 26, "basalt_deltas" => 11, _ => 35 };
     }
     if dim == "minecraft:the_end" { return 2; }
+    // A biome-only guess cannot locate individual ice floes. Keep even the frozen
+    // waterways blue until the tile or named surface identifies the actual material.
+    if dim == crate::waypoints::OVERWORLD && biome.starts_with("minecraft:")
+        && (matches!(name, "river" | "frozen_river" | "ocean") || name.ends_with("_ocean")) {
+        return WATER;
+    }
     if name.contains("snow") || name.contains("frozen") || name.contains("ice_spikes") || name == "jagged_peaks" { return 8; }
     if name.contains("badlands") { return 15; }
     if name.contains("desert") || name.contains("beach") { return 2; }
@@ -135,10 +143,9 @@ impl TileReader {
         }
         if coords.is_empty() {return;}
         let Ok(live)=host.client_surface_columns(&coords,Heightmap::WorldSurface) else {return;};
-        let states=host.block_states();
         for (c,live) in refs.into_iter().zip(live) {
             let actual=live.filter(|r|r.height==i32::from(c.top_y) && r.biome==c.biome).map(|r|r.block);
-            let Some(color)=actual.and_then(|state|states.map_color(state)).filter(|v|(1..=61).contains(v)) else {continue;};
+            let Some(color) = actual.and_then(|state| LodColor::from_state(host, state)) else { continue };
             let vote=self.learned.entry(c.state.0).or_insert((color,0));
             if vote.0==color {vote.1=vote.1.saturating_add(1).min(4);}
             else if vote.1<=1 {*vote=(color,1);} else {vote.1-=1;}
@@ -208,6 +215,7 @@ impl TileReader {
                             state: c.state.0,
                             height: c.top_y.saturating_sub(1),
                             estimate: biome_color(dim, &c.biome),
+                            snow_expected: material::snow_expected(dim, &c.biome),
                         }
                     })).collect::<Vec<_>>().into_boxed_slice();
                     TileCells { cells, full }
@@ -254,8 +262,9 @@ impl TileReader {
                 let subcell = level < 2 && stride <= native;
                 if !base && !subcell { continue; }
                 let known = self.fluids.as_ref().and_then(|v| v.get(&top.state)).copied()
-                    .or_else(|| self.materials.color(host, top.state))
-                    .or_else(|| self.learned.get(&top.state).filter(|v| v.1 >= 2).map(|v| v.0));
+                    .or_else(|| self.materials.color(host, top.state)
+                        .or_else(|| self.learned.get(&top.state).filter(|v| v.1 >= 2).map(|v| v.0))
+                        .map(|material| material.resolve(top.snow_expected)));
                 let color = known.unwrap_or(top.estimate);
                 let depth = if color == WATER {
                     ground.filter(|s| s.color == WATER && s.height == top.height).map_or(6, |s| s.depth)
@@ -287,5 +296,20 @@ impl TileReader {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unresolved_waterways_do_not_turn_into_grass_or_snowfields() {
+        let dim = crate::waypoints::OVERWORLD;
+        for biome in ["river", "frozen_river", "ocean", "warm_ocean", "deep_frozen_ocean"] {
+            assert_eq!(biome_color(dim, &format!("minecraft:{biome}")), WATER);
+        }
+        assert_eq!(biome_color(dim, "minecraft:snowy_plains"), 8);
+        assert_eq!(biome_color(dim, "minecraft:plains"), 1);
     }
 }

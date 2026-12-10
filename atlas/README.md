@@ -1,10 +1,12 @@
-# World Atlas 0.5.0
+# World Atlas 0.5.1
 
 Built for Horizon Nightly `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be`.
 
 ## Surface detail
 
 The minimap and full-screen surface map fill unsurveyed areas with a preview of the terrain already available to the client. At any one location, the regular survey takes priority. Outside its coverage Atlas samples resident chunk columns and Horizon’s ready LOD tiles. At close zoom a ready tile can supply one- or two-block samples. On a remote server the preview extends only as far as the terrain supplied to the client.
+
+A LOD tile can omit a thin snow layer. Atlas uses the retained block’s snowy state when available. For exposed grass in snowy land biomes such as Snowy Plains, it estimates snow cover until the client loads the actual surface. A tile with a known water, ice, stone or leaf material keeps that colour. If a river or ocean tile supplies only a biome, Atlas uses water as a provisional colour.
 
 Atlas revisits chunks in outward square rings around the player, or around the view centre when the map is panned away. When finer tiles arrive, neighbouring chunks covered by the tile can refine together. Atlas stores both ordinary and fine preview samples for later visits. Cave maps and PNG exports use the regular survey. Use `/atlas probe <x> <z>` to inspect the available tile level and cached sample width at a position.
 
@@ -102,6 +104,7 @@ there (see "Moving from my_map").
     see limits). **Death** as before.
 - **Biome colours** (on by default): grass, leaves and water in the colour the game tints them
   with where they are, instead of a map item's one green and one blue.
+- To rebuild the distant map, open **Options > Mods > World Atlas > Config**, choose **LOD previews** and click **Clear...**, then **Confirm clear**. This clears Atlas’s ordinary and fine preview regions for every local world, server and dimension. Atlas keeps explored maps, waypoints, exports, settings and key bindings. A confirmed clear resumes after a restart. The current view can start filling again as soon as Horizon supplies terrain.
 - In **Options > Mods > World Atlas > Config**, click **World Atlas data: Reset...**, then **Confirm deletion** to reset the mod. This permanently erases all Atlas data for every local world, server and dimension, including terrain, cave and LOD maps, waypoints, saved seeds and PNG exports. Atlas settings and key bindings return to their defaults. Leaving the settings page after the first click cancels confirmation. An interrupted deletion resumes on the next start. Horizon may keep empty data folders and store default settings explicitly.
 - The **PNG** button or **`/atlas png`** writes everything explored on the shown layer of this dimension to
   `horizon-mod-data/world_atlas/export/<world>-<dimension>-<layer>.png` in the game folder; the path is
@@ -309,7 +312,7 @@ Use the same Horizon checkout for the API, build tool and Wasm runtime. From an 
 ```sh
 git clone https://github.com/horizon-rust/horizon.git horizon
 git -C horizon checkout --detach 11cd4438f756aa5ed1fb90802dfde0cf7a9e38be
-git clone --branch v0.5.0 https://github.com/HellOwhatAs/atlas.git horizon/atlas-lod
+git clone --branch v0.5.1 https://github.com/HellOwhatAs/atlas.git horizon/atlas-lod
 cd horizon
 cargo build --locked -p cargo-horizon-mod
 cd atlas-lod/atlas

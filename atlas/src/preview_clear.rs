@@ -4,6 +4,15 @@ use mod_api::{ClientHost, ConfigEntryKind, ConfigFileError, ConfigFiles, ConfigP
 use crate::State;
 
 const REQUEST: &[u8] = b"World Atlas LOD preview reset v1\n";
+const LAYERS: [&str; 2] = ["preview_v2", "preview_fine"];
+
+pub(crate) fn is_layer(name: &str) -> bool { LAYERS.contains(&name) }
+
+pub(crate) fn is_preview_dir(path: &str) -> bool {
+    let mut parts = path.split('/');
+    matches!(parts.next(), Some("mp" | "sp")) && parts.nth(2).is_some_and(is_layer)
+        && parts.next().is_none()
+}
 
 pub(crate) struct ClearPreview {
     layers: [String; 2],
@@ -18,7 +27,7 @@ pub(crate) struct ClearPreview {
 impl ClearPreview {
     pub(crate) fn new(dir: &str) -> Result<Self, ConfigFileError> {
         Ok(Self {
-            layers: [format!("{dir}/preview_v2"), format!("{dir}/preview_fine")],
+            layers: LAYERS.map(|layer| format!("{dir}/{layer}")),
             marker: ConfigPath::new(&format!("{dir}/clear_lod.pending"))?,
             clearing: false, layer: 0, after: None, pending: VecDeque::new(), retry_at: 0,
         })
@@ -73,9 +82,20 @@ impl ClearPreview {
 }
 
 impl State {
-    fn discard_preview(&mut self, job: &ClearPreview) {
+    pub(crate) fn open_preview(&mut self, host: &dyn ClientHost, dir: &str) {
+        if self.reset.clearing_lod() { return; }
+        match ClearPreview::new(dir) {
+            Ok(job) => {
+                self.preview_clear = Some(job);
+                self.advance_preview_clear(host);
+            }
+            Err(e) => self.note(format!("Could not open LOD cache ({e})")),
+        }
+    }
+
+    pub(crate) fn discard_previews(&mut self, selected: impl Fn(&str) -> bool) {
         // An unsaved eviction must not write deleted data back into either layer.
-        self.retired.retain(|s| !job.layers.iter().any(|dir| s.dir() == Some(dir.as_str())));
+        self.retired.retain(|s| !s.dir().is_some_and(&selected));
         self.far = Default::default();
         self.image = None;
         self.soft = Default::default();
@@ -93,7 +113,7 @@ impl State {
                 match host.data_files().read(&job.marker) {
                     Err(ConfigFileError::NotFound) => return Ok(true),
                     Ok(bytes) if bytes == REQUEST => {
-                        self.discard_preview(&job);
+                        self.discard_previews(|dir| job.layers.iter().any(|layer| layer == dir));
                         job.clearing = true;
                     }
                     Ok(_) => return Ok(true),

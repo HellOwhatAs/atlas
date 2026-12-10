@@ -31,7 +31,7 @@ impl Sample {
 struct Colors {
     tiles: resident::TileReader,
     blocks: HashMap<BlockState, u8>,
-    names: HashMap<String, u8>,
+    names: HashMap<String, material::LodColor>,
 }
 
 impl Colors {
@@ -45,16 +45,16 @@ impl Colors {
         color
     }
 
-    fn named(&mut self, host: &dyn ClientHost, name: String) -> u8 {
+    fn named(&mut self, host: &dyn ClientHost, name: String, snow_expected: bool) -> u8 {
         if let Some(&color) = self.names.get(&name) {
-            return color;
+            return color.resolve(snow_expected);
         }
         let Some(block) = host.block_state_id(&name) else { return 0 };
         let color = self.state(host, block);
-        if color != 0 {
-            self.names.insert(name, color);
-        }
-        color
+        if color == 0 { return 0; }
+        let material = material::LodColor::from_name(color, &name);
+        self.names.insert(name, material);
+        material.resolve(snow_expected)
     }
 
     fn resident_sample(&mut self, host: &dyn ClientHost, level: Option<LevelRef>, x: i32, top: i32, z: i32,
@@ -172,7 +172,8 @@ impl Colors {
                 let color = if dim == crate::waypoints::NETHER { 4 } else { WATER };
                 Sample::new(color, top.saturating_sub(1), top.saturating_sub(c.height).clamp(1, 10) as u8, false)
             } else {
-                Sample::new(self.named(host, c.block), c.height.saturating_sub(1), 0, false)
+                let snowy = material::snow_expected(dim, &c.biome);
+                Sample::new(self.named(host, c.block, snowy), c.height.saturating_sub(1), 0, false)
             };
             (sample.color != 0).then_some(sample)
         }).collect()

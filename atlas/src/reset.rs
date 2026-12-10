@@ -4,8 +4,28 @@ use mod_api::{ClientHost, ConfigEntry, ConfigEntryKind, ConfigFileError, ConfigF
 use crate::{ID, State};
 
 pub(crate) const KEY: &str = "reset_all_data";
+pub(crate) const LOD_KEY: &str = "clear_lod_cache";
 const MARKER: &str = "atlas_reset_all.pending";
 const REQUEST: &[u8] = b"World Atlas: confirmed full reset v1\n";
+const LOD_REQUEST: &[u8] = b"World Atlas: confirmed LOD cache clear v1\n";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Scope { All, Lod }
+
+impl Scope {
+    fn includes(self, parent: &str, name: &str, kind: ConfigEntryKind) -> bool {
+        if self == Self::All { return true; }
+        if kind == ConfigEntryKind::Folder {
+            if parent.is_empty() { return matches!(name, "sp" | "mp"); }
+            return match parent.split('/').count() {
+                1 | 2 => true, // World, then dimension.
+                3 => crate::preview_clear::is_layer(name),
+                _ => false,
+            };
+        }
+        crate::preview_clear::is_preview_dir(parent) && crate::store::parse_name(name).is_some()
+    }
+}
 
 struct Directory {
     path: ConfigPath,
@@ -20,13 +40,15 @@ impl Directory {
 }
 
 struct Job {
+    scope: Scope,
     stack: Vec<Directory>,
     preferences: Vec<SettingSpec>,
 }
 
 impl Job {
-    fn new() -> Self {
-        Self { stack: vec![Directory::new(ConfigPath::root())], preferences: crate::settings() }
+    fn new(scope: Scope) -> Self {
+        let preferences = if scope == Scope::All { crate::settings() } else { Vec::new() };
+        Self { scope, stack: vec![Directory::new(ConfigPath::root())], preferences }
     }
 
     // Do one host operation at a time and keep the failed entry for a retry.
@@ -40,7 +62,8 @@ impl Job {
             };
             if let Some(last) = page.last() {
                 dir.after = Some(last.name.clone());
-                dir.entries = page.into();
+                dir.entries = page.into_iter().filter(|e|
+                    self.scope.includes(dir.path.as_str(), &e.name, e.stat.kind)).collect();
             } else {
                 self.stack.pop();
             }
@@ -87,7 +110,7 @@ impl Job {
                 Self::restore(host, spec)?;
                 self.preferences.pop();
             } else {
-                if let Some(binding) = host.all_keybinds().into_iter().find(|b| b.owner == ID &&
+                if self.scope == Scope::All && let Some(binding) = host.all_keybinds().into_iter().find(|b| b.owner == ID &&
                     (b.key != b.default_key || b.modifiers != b.default_modifiers)) {
                     if !host.set_keybind(ID, &binding.id, &binding.default_key, binding.default_modifiers) {
                         return Err(ConfigFileError::Io(format!("could not restore key {}", binding.id)));
@@ -109,38 +132,61 @@ impl Job {
 #[derive(Default)]
 pub(crate) struct Reset {
     checked: bool,
-    armed: bool,
+    armed: Option<Scope>,
     work: Option<Job>,
     retry_at: u64,
 }
 
+impl Reset {
+    pub(crate) fn clearing_lod(&self) -> bool {
+        self.work.as_ref().is_some_and(|job| job.scope == Scope::Lod)
+    }
+}
+
 impl State {
-    fn begin_full_reset(&mut self) {
-        // Do not run leave(): it flushes dirty maps and waypoints to disk.
-        self.explore.leave();
-        if let Ok(mut server) = crate::SERVER.try_lock() { *server = Default::default(); }
-        *self = State::default();
+    fn begin_reset(&mut self, scope: Scope) {
+        match scope {
+            Scope::All => {
+                // Do not run leave(): it flushes dirty maps and waypoints to disk.
+                self.explore.leave();
+                if let Ok(mut server) = crate::SERVER.try_lock() { *server = Default::default(); }
+                *self = State::default();
+            }
+            Scope::Lod => {
+                // A later eviction, dimension change or logout must not resurrect stale regions.
+                self.preview_clear = None;
+                self.discard_previews(crate::preview_clear::is_preview_dir);
+            }
+        }
         self.reset.checked = true;
-        self.reset.work = Some(Job::new());
+        self.reset.armed = None;
+        self.reset.work = Some(Job::new(scope));
     }
 
-    pub(crate) fn reset_button(&mut self, host: &mut dyn ClientHost) {
-        if self.reset.work.is_some() { return; }
-        match host.setting_choice(KEY) {
+    pub(crate) fn reset_button(&mut self, host: &mut dyn ClientHost, key: &str) {
+        let scope = match key { KEY => Scope::All, LOD_KEY => Scope::Lod, _ => return };
+        // Honour any interrupted operation before accepting a new confirmation.
+        if !self.reset.checked && self.resetting(host) { return; }
+        if self.reset.work.is_some() {
+            host.set_setting(ID, key, "0");
+            return;
+        }
+        match host.setting_choice(key) {
             Some(1) => {
-                self.reset.armed = true;
+                self.reset.armed = Some(scope);
                 // The native page keeps its displayed selection while open. A newly opened
                 // page starts at Reset again. A raw preference write fires no change event.
-                host.set_setting(ID, KEY, "0");
+                host.set_setting(ID, key, "0");
             }
-            Some(0) if std::mem::take(&mut self.reset.armed) => {
-                let result = ConfigPath::new(MARKER).and_then(|path| host.data_files().write(&path, REQUEST));
+            Some(0) if self.reset.armed.take() == Some(scope) => {
+                let request = if scope == Scope::All { REQUEST } else { LOD_REQUEST };
+                let result = ConfigPath::new(MARKER).and_then(|path| host.data_files().write(&path, request));
                 match result {
-                    Ok(()) => self.begin_full_reset(),
+                    Ok(()) => self.begin_reset(scope),
                     Err(e) => { let _ = host.chat_line(mod_api::Text::literal(format!("[Atlas] Cannot start reset ({e})"))); }
                 }
             }
-            _ => self.reset.armed = false,
+            _ => self.reset.armed = None,
         }
     }
 
@@ -148,11 +194,12 @@ impl State {
     pub(crate) fn resetting(&mut self, host: &mut dyn ClientHost) -> bool {
         if self.reset.checked && self.reset.work.is_none() { return false; }
         let now = host.millis();
-        if now < self.reset.retry_at { return true; }
+        if now < self.reset.retry_at { return !self.reset.clearing_lod(); }
         let outcome = (|| {
             if !self.reset.checked {
                 match host.data_files().read(&ConfigPath::new(MARKER)?) {
-                    Ok(bytes) if bytes == REQUEST => self.begin_full_reset(),
+                    Ok(bytes) if bytes == REQUEST => self.begin_reset(Scope::All),
+                    Ok(bytes) if bytes == LOD_REQUEST => self.begin_reset(Scope::Lod),
                     Ok(_) | Err(ConfigFileError::NotFound) => {
                         self.reset.checked = true;
                         return Ok(false);
@@ -160,11 +207,16 @@ impl State {
                     Err(e) => return Err(e),
                 }
             }
+            let lod = self.reset.clearing_lod();
             if let Some(job) = self.reset.work.as_mut() && job.step(host)? {
                 self.reset.work = None;
-                let _ = host.chat_line(mod_api::Text::literal("[Atlas] All World Atlas data cleared"));
+                let message = if lod {
+                    if let Some(dir) = self.dim_dir() { self.open_preview(host, &dir); }
+                    "[Atlas] LOD previews cleared for all worlds"
+                } else { "[Atlas] All World Atlas data cleared" };
+                let _ = host.chat_line(mod_api::Text::literal(message));
             }
-            Ok(true)
+            Ok(!lod)
         })();
         match outcome {
             Ok(busy) => { self.reset.retry_at = 0; busy }
@@ -173,8 +225,31 @@ impl State {
                     let _ = host.chat_line(mod_api::Text::literal(format!("[Atlas] Data unavailable ({e}). Retrying...")));
                 }
                 self.reset.retry_at = now.saturating_add(3000);
-                true
+                !self.reset.clearing_lod()
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lod_clear_only_selects_atlas_preview_regions() {
+        use ConfigEntryKind::{File, Folder};
+        let scope = Scope::Lod;
+        assert!(scope.includes("", "sp", Folder) && scope.includes("", "mp", Folder));
+        assert!(!scope.includes("", "export", Folder));
+        assert!(scope.includes("sp/home/preview_fine", "preview_v2", Folder));
+        assert!(!scope.includes("mp/world/dim", "cave.3", Folder));
+        for layer in ["preview_v2", "preview_fine"] {
+            assert!(scope.includes(&format!("mp/world/dim/{layer}"), "r.-7.2.bin", File));
+        }
+        for parent in ["sp/home", "sp/home/preview_fine", "mp/world/dim/cave.3",
+                       "mp/world/dim/x/preview_fine", "export/home/dim/preview_v2"] {
+            assert!(!scope.includes(parent, "r.-7.2.bin", File));
+        }
+        assert!(!scope.includes("sp/home/dim/preview_v2", "waypoints.txt", File));
     }
 }

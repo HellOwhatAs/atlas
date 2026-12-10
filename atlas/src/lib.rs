@@ -351,6 +351,7 @@ fn settings() -> Vec<SettingSpec> {
         let key = format!("overlay_{}", slot.overlay.id());
         list.push(SettingSpec::toggle(key.clone(), label(&key), false));
     }
+    list.push(choice(reset::LOD_KEY, &["clear", "confirm"], 0));
     list.push(choice(reset::KEY, &["reset", "confirm"], 0));
     list
 }
@@ -887,13 +888,7 @@ impl State {
         self.radar.clear();
         self.export = None;
         if let Some(dir) = self.dim_dir() {
-            match preview_clear::ClearPreview::new(&dir) {
-                Ok(job) => {
-                    self.preview_clear = Some(job);
-                    self.advance_preview_clear(host);
-                }
-                Err(e) => self.note(format!("Could not open LOD cache ({e})")),
-            }
+            self.open_preview(host, &dir);
             self.surface = self.reopen(host, dir, 64);
         }
     }
@@ -1305,8 +1300,9 @@ impl Hooks for Atlas {
     }
 
     fn setting_changed(&self, host: &mut dyn ClientHost, event: &mut mod_api::SettingChangedEvent<'_>) {
-        if event.mod_id == ID && event.key == reset::KEY && let Ok(mut state) = self.state.try_lock() {
-            state.reset_button(host);
+        if event.mod_id == ID && matches!(event.key, reset::KEY | reset::LOD_KEY)
+            && let Ok(mut state) = self.state.try_lock() {
+            state.reset_button(host, event.key);
         }
     }
 

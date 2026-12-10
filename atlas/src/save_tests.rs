@@ -67,3 +67,24 @@ fn unwritable_retired_store_keeps_its_data_and_lets_the_next_store_save() {
     state.flush_retired(&client);
     assert!(state.retired.is_empty());
 }
+
+#[test]
+fn global_lod_clear_drops_pending_previews_and_flushes_explored_maps_on_logout() {
+    let client = Client(Box::leak(Box::default()));
+    let mut state = State::default();
+    state.surface = dirty_store(client.0, "sp/playing/dim");
+    state.far.fine = dirty_store(client.0, "sp/playing/dim/preview_fine");
+    state.retired = vec![
+        dirty_store(client.0, "mp/previous/dim/preview_v2"),
+        dirty_store(client.0, "sp/previous/dim/preview_fine"),
+        dirty_store(client.0, "mp/previous/preview_fine"), // the dimension's explored map
+    ];
+    state.discard_previews(crate::preview_clear::is_preview_dir);
+    assert!(!state.far.cache.is_open() && !state.far.fine.is_open());
+    assert_eq!(state.retired.len(), 1);
+    assert_eq!(state.retired[0].dir(), Some("mp/previous/preview_fine"));
+    state.until = 10;
+    state.save_before_unload(&client);
+    assert_eq!(client.0.writes.get(), 2);
+    assert!(!state.surface.dirty() && state.retired.is_empty());
+}

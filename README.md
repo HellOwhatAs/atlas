@@ -9,7 +9,9 @@ This fork builds on [publicusr’s World Atlas](https://github.com/publicusr/atl
 ## How the surface preview works
 
 - **Look ahead.** Atlas fills gaps in the surface survey from resident chunk columns and ready Horizon LOD tiles. Areas without either source stay blank.
+- **Spot snowfields.** Thin snow can disappear from LOD geometry. Atlas reads surviving snow indicators and estimates cover over grass in snowy land biomes until detailed chunks arrive.
 - **Zoom in.** Atlas revisits visible chunks in outward square rings. When Horizon supplies finer tiles, Atlas refines the preview, down to one- or two-block samples where available. A fully surveyed chunk takes priority over the preview.
+- **Clear cached previews.** In **Options > Mods > World Atlas > Config**, choose **LOD previews** and confirm to clear the ordinary and fine LOD caches across all worlds and dimensions. Explored maps and waypoints are kept.
 - **Return later.** Preview samples are saved per world and dimension. Panning away, closing the map or reconnecting can reuse them. Cave maps and the **PNG** export use the explored survey.
 
 ## Features
@@ -90,9 +92,9 @@ This fork builds on [publicusr’s World Atlas](https://github.com/publicusr/atl
 
 ## Install
 
-**0.5.0 has been tested with Horizon Nightly `11cd443`.** The release filename includes the client build. The same WebAssembly package is used on all client platforms.
+**0.5.1 has been tested with Horizon Nightly `11cd443`.** The release filename includes the client build. The same WebAssembly package is used on all client platforms.
 
-1. Download [world_atlas-0.5.0-horizon-11cd443.hmod](https://github.com/HellOwhatAs/atlas/releases/download/v0.5.0/world_atlas-0.5.0-horizon-11cd443.hmod) from the [0.5.0 release](https://github.com/HellOwhatAs/atlas/releases/tag/v0.5.0).
+1. Download [world_atlas-0.5.1-horizon-11cd443.hmod](https://github.com/HellOwhatAs/atlas/releases/download/v0.5.1/world_atlas-0.5.1-horizon-11cd443.hmod) from the [0.5.1 release](https://github.com/HellOwhatAs/atlas/releases/tag/v0.5.1).
 2. Open your game folder (launcher → your instance's ⋮ → Open folder) and put the file in the
    `horizon-mods/` folder there. **A new install doesn't have that folder yet: create it yourself**
    (named exactly `horizon-mods`). Don't use `horizon-native-mods/`: World Atlas isn't a native mod, and the
