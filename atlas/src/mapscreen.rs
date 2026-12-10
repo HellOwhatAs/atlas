@@ -223,7 +223,7 @@ impl State {
         draw.fill([0.0, 0.0, w, h], UNSEEN_COLOR);
         self.draw_mosaic(draw, view);
         // The image in the slot, even one of the layer just left: the new one replaces it whole.
-        if let Some(image) = self.image.filter(|i| i.full) {
+        if let Some(image) = self.image.filter(|i| i.full && i.look.cave == self.look().cave) {
             let f = image.frame;
             // The image as it lies under this frame's view, to a fraction of a pixel.
             let at = self.screen_at(view, f64::from(f.x0), f64::from(f.z0));
@@ -406,7 +406,7 @@ impl State {
         self.stats.cells = 0;
         let look = self.look();
         // The image's rectangle on the screen: cells wholly inside it are its to draw.
-        let held = self.image.filter(|i| i.full).map(|i| {
+        let held = self.image.filter(|i| i.full && i.look.cave == look.cave).map(|i| {
             let at = self.screen_at(view, f64::from(i.frame.x0), f64::from(i.frame.z0));
             let k = i.frame.step as f32 * view.zoom;
             [at[0], at[1], at[0] + i.frame.w as f32 * k, at[1] + i.frame.h as f32 * k]
@@ -435,7 +435,11 @@ impl State {
                     continue;
                 }
                 let middle = ((bx + blocks / 2.0).floor() as i32, (bz + blocks / 2.0).floor() as i32);
-                if let Some(argb) = crate::render::flat(store, &self.palette, tints, middle.0, middle.1) {
+                let real = crate::render::flat(store, &self.palette, tints, middle.0, middle.1);
+                let color = real.or_else(|| {
+                    if look.cave.is_none() { self.far.flat(&self.palette, middle.0, middle.1) } else { None }
+                });
+                if let Some(argb) = color {
                     draw.fill([at[0], at[1], cell + 0.05, cell + 0.05], argb);
                     cells += 1;
                 }

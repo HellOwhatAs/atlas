@@ -1,10 +1,16 @@
 # World Atlas
 
-A minimap, world map and waypoints mod for [Horizon](https://github.com/horizon-rust/horizon)
-(Minecraft: Java Edition 26.3 in Rust). A WebAssembly `.hmod`: nothing to compile, and it runs in
-the game's sandbox.
+World Atlas adds a minimap, a full-screen map and waypoints to Horizon. Its surface map also reads the distant terrain your client has already loaded through Horizon’s **level of detail (LOD)** system. You can follow a coastline or find a river crossing beyond the area you have walked. As finer terrain arrives, the same map fills in more detail.
+
+This fork builds on [publicusr’s World Atlas](https://github.com/publicusr/atlas). The client-side WebAssembly package runs on [Horizon](https://github.com/horizon-rust/horizon).
 
 ![Waypoint beams with icon labels, the compass bar and the minimap over a taiga village](docs/img/01-hero.png)
+
+## How the surface preview works
+
+- **Look ahead.** Atlas fills gaps in the surface survey from resident chunk columns and ready Horizon LOD tiles. Areas without either source stay blank.
+- **Zoom in.** Atlas revisits visible chunks in outward square rings. When Horizon supplies finer tiles, Atlas refines the preview, down to one- or two-block samples where available. A fully surveyed chunk takes priority over the preview.
+- **Return later.** Preview samples are saved per world and dimension. Panning away, closing the map or reconnecting can reuse them. Cave maps and the **PNG** export use the explored survey.
 
 ## Features
 
@@ -24,7 +30,7 @@ the game's sandbox.
   on other servers, possible positions from a seed you enter.
 - **Export** the map as a PNG.
 
-### New in 0.4
+### Waypoints and HUD
 
 <table>
   <tr>
@@ -45,7 +51,7 @@ the game's sandbox.
   </tr>
 </table>
 
-### Everything else
+### Maps and overlays
 
 <table>
   <tr>
@@ -84,9 +90,9 @@ the game's sandbox.
 
 ## Install
 
-Once it's listed in the Horizon registry: the launcher's Mods page → Horizon → World Atlas → Install. By hand:
+**0.5.0 has been tested with Horizon Nightly `11cd443`.** The release filename includes the client build. The same WebAssembly package is used on all client platforms.
 
-1. Download `world_atlas-<version>.hmod` from [Releases](../../releases).
+1. Download [world_atlas-0.5.0-horizon-11cd443.hmod](https://github.com/HellOwhatAs/atlas/releases/download/v0.5.0/world_atlas-0.5.0-horizon-11cd443.hmod) from the [0.5.0 release](https://github.com/HellOwhatAs/atlas/releases/tag/v0.5.0).
 2. Open your game folder (launcher → your instance's ⋮ → Open folder) and put the file in the
    `horizon-mods/` folder there. **A new install doesn't have that folder yet: create it yourself**
    (named exactly `horizon-mods`). Don't use `horizon-native-mods/`: World Atlas isn't a native mod, and the
@@ -95,7 +101,9 @@ Once it's listed in the Horizon registry: the launcher's Mods page → Horizon �
    (create the file if it isn't there).
 4. Restart the game.
 
-Needs Horizon Nightly 2026-11-20 (0a875da) or newer.
+To upgrade from World Atlas 0.4.1, replace the old `.hmod` while the game is closed. The mod ID and existing map folders carry over.
+
+To start over, open **Options → Mods → World Atlas → Config**. Choose **World Atlas data → Reset...**, then **Confirm deletion**. This clears Atlas maps, waypoints, saved seeds and exports for all local worlds and servers and restores Atlas settings and key bindings.
 
 **Coming from Atlas 0.4.0 or older** (id `atlas`): since 0.4.1 it's called World Atlas (`world_atlas`),
 because the registry's id `atlas` belongs to another author's earlier mod. A mod can only reach its own
@@ -135,8 +143,8 @@ Settings, files and known limits: [`atlas/README.md`](atlas/README.md).
 
 ## Layout
 
-- `atlas/`: the mod (`cargo horizon-mod build --wasm` inside it).
-- `atlas-explore/`: a dependency-free library (Java `Random`, slime chunks, structure placement,
+- `atlas/`: mod source, manifest, assets and [build instructions](atlas/README.md#building-and-testing).
+- `atlas/src/atlas-explore/`: a dependency-free library (Java `Random`, slime chunks, structure placement,
   strongholds) used by the Explore layer. `cargo test` inside it.
 
 ## Licence

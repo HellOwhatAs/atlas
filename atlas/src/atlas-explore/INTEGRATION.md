@@ -6,7 +6,7 @@ depends on it by path and draws what it returns:
 ```toml
 # mods/atlas/Cargo.toml
 [dependencies]
-atlas-explore = { path = "../atlas-explore" }
+atlas-explore = { path = "src/atlas-explore" }
 ```
 
 (Proven: a scratch `side = "client"` wasm mod with exactly this kind of path dependency built with

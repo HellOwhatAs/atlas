@@ -196,6 +196,16 @@ impl State {
     /// Keeps the minimap's image current.
     pub(crate) fn refresh_minimap(&mut self, host: &mut dyn ClientHost, player: Player, look: Look) {
         let frame = self.minimap_frame(player, self.minimap_span());
+        if look.cave.is_none() {
+            let focus = (player.pos[0].floor() as i32, player.pos[2].floor() as i32);
+            self.far.update(host, &self.surface, frame, focus, self.now, &self.dim, false);
+            if host.millis() < self.until {
+                let cx = (player.pos[0].floor() as i32).div_euclid(256) * 256;
+                let cz = (player.pos[2].floor() as i32).div_euclid(256) * 256;
+                let nearby = Frame { x0: cx - 896, z0: cz - 896, step: 16, w: 128, h: 128 };
+                self.far.update(host, &self.surface, nearby, focus, self.now, &self.dim, true);
+            }
+        }
         let revision = self.painted();
         let soft = self.soft();
         // The old picture still covers the map while the player is within the margin.
@@ -235,6 +245,9 @@ impl State {
             let mut pixels = std::mem::take(if soft { &mut self.soft.src } else { &mut self.pixels });
             let tints = std::mem::take(&mut self.tints);
             render::compose(store, &self.palette, if look.tints { &tints } else { &[] }, frame, &mut pixels);
+            if look.cave.is_none() {
+                self.far.fill_unknown(&self.palette, frame, &mut pixels);
+            }
             self.tints = tints;
             if soft {
                 self.soft.src = pixels;
@@ -254,7 +267,7 @@ impl State {
 
     /// Writes this frame's view of the north-up picture into the slot, when it moved.
     fn refresh_soft(&mut self, host: &mut dyn ClientHost, player: Player, look: Look) {
-        let Some((frame, revision, _, painted_at)) = self.soft.painted else { return };
+        let Some((frame, revision, _, painted_at)) = self.soft.painted.filter(|p| p.2.cave == look.cave) else { return };
         let side = self.mini_side();
         // Three texels to two GUI pixels: an upload costs by the texel, and this one is made
         // every frame the view turns.
@@ -335,7 +348,7 @@ impl State {
             draw.fill([bx, by, side + 2.0, side + 2.0], FRAME_COLOR);
             draw.fill([x, y, side, side], UNSEEN_COLOR);
         }
-        match self.image.filter(|i| !i.full && i.soft == soft) {
+        match self.image.filter(|i| !i.full && i.soft == soft && i.look.cave == self.look().cave) {
             Some(image) if soft => {
                 let n = image.frame.w as f32;
                 draw.sprite(SPRITE, [0.0, 0.0, n, n], [x, y, side, side], None);

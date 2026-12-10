@@ -356,7 +356,7 @@ impl State {
     /// What an image is painted from, as one number: it changes with each new column of the
     /// shown layer and each new tint. A change is painted a few times a second, not at once.
     pub(crate) fn painted(&self) -> u64 {
-        self.shown().revision + self.legend.revision
+        self.shown().revision + self.legend.revision + if self.shown_cave() { 0 } else { self.far.cache.revision + self.far.fine.revision }
     }
 
     /// What the shown layer looks like now, for telling an image of it stale.
@@ -401,9 +401,21 @@ impl State {
         let around = self.map_frame(aim, [0.0; 2], ZOOM_MARGIN);
         let store = if look.cave.is_some() { &mut self.cave } else { &mut self.surface };
         render::prepare(store, around);
+        if panning && look.cave.is_none() {
+            self.far.prepare(around);
+        }
         if panning && !(crate::TEST && self.probe.v02) {
             // Never while the view moves: this frame draws what there is.
             return;
+        }
+        if look.cave.is_none() {
+            let preview = self.map_frame(aim, [0.0; 2], MAP_MARGIN);
+            let visible = self.map_frame(aim, [0.0; 2], 0);
+            let focus = self.player.map(|p| (p.pos[0].floor() as i32, p.pos[2].floor() as i32))
+                .filter(|&(x,z)| (visible.x0..visible.x0 + visible.w as i32 * visible.step).contains(&x)
+                    && (visible.z0..visible.z0 + visible.h as i32 * visible.step).contains(&z))
+                .unwrap_or((aim.cx.floor() as i32, aim.cz.floor() as i32));
+            self.far.update(host, &self.surface, preview, focus, self.now, &self.dim, false);
         }
         let step = around.step;
         let revision = self.painted();
@@ -439,6 +451,12 @@ impl State {
         let mut pixels = std::mem::take(&mut self.pixels);
         let tints = std::mem::take(&mut self.tints);
         render::compose(store, &self.palette, if look.tints { &tints } else { &[] }, frame, &mut pixels);
+        if look.cave.is_none() {
+            self.far.fill_unknown(&self.palette, frame, &mut pixels);
+            if let Some(player)=self.player {
+                self.far.remember_gap(frame,&pixels,player.pos[0].floor() as i32,player.pos[2].floor() as i32);
+            }
+        }
         self.tints = tints;
         self.pixels = pixels;
         self.upload(host, true, frame, revision, look);

@@ -454,17 +454,34 @@ impl Scanner {
 
 /// The offsets at Chebyshev distance `ring`.
 fn ring_offsets(ring: i32) -> Vec<(i32, i32)> {
-    if ring == 0 {
-        return vec![(0, 0)];
+    ring_in(ring, (-ring, -ring), (ring, ring))
+}
+
+/// Offsets on a square perimeter inside inclusive bounds relative to the focus.
+pub(crate) fn ring_in(ring: i32, min: (i32, i32), max: (i32, i32)) -> Vec<(i32, i32)> {
+    let north = (min.1..=max.1).contains(&-ring);
+    let south = ring > 0 && (min.1..=max.1).contains(&ring);
+    let west = (min.0..=max.0).contains(&-ring);
+    let east = (min.0..=max.0).contains(&ring);
+    let x0 = min.0.max(-ring);
+    let x1 = max.0.min(ring);
+    let z0 = min.1.max(1 - ring);
+    let z1 = max.1.min(ring - 1);
+    let width = (x1 - x0 + 1).max(0) as usize;
+    let height = (z1 - z0 + 1).max(0) as usize;
+    let mut out = Vec::with_capacity(width * (north as usize + south as usize)
+        + height * (west as usize + east as usize));
+    if north || south {
+        for dx in x0..=x1 {
+            if north { out.push((dx, -ring)); }
+            if south { out.push((dx, ring)); }
+        }
     }
-    let mut out = Vec::with_capacity((ring * 8) as usize);
-    for d in -ring..=ring {
-        out.push((d, -ring));
-        out.push((d, ring));
-    }
-    for d in -ring + 1..ring {
-        out.push((-ring, d));
-        out.push((ring, d));
+    if west || east {
+        for dz in z0..=z1 {
+            if west { out.push((-ring, dz)); }
+            if east { out.push((ring, dz)); }
+        }
     }
     out
 }

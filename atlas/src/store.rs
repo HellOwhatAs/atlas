@@ -527,6 +527,36 @@ impl Store {
         Some(region)
     }
 
+    /// Paint an aligned sample square in the separate preview store. Coordinates here are
+    /// cells of this store. The upper depth nibble holds source/resolution priority in this store.
+    pub fn put_preview(&mut self, x: i32, z: i32, width: usize, color: u8, height: i16, packed: u8) {
+        if !self.is_open() || color == UNSEEN {
+            return;
+        }
+        let incoming = crate::preview_sample::Info::unpack(packed).priority();
+        let (key, base) = split(x, z);
+        let Some(region) = self.region_mut(key) else { return };
+        let mut changed = false;
+        for row in 0..width {
+            let first = base + row * REGION as usize;
+            for i in first..first + width {
+                if region.color[i] != UNSEEN && crate::preview_sample::Info::unpack(region.depth[i]).priority() > incoming {
+                    continue;
+                }
+                if (region.color[i], region.height[i], region.depth[i]) != (color, height, packed) {
+                    region.color[i] = color;
+                    region.height[i] = height;
+                    region.depth[i] = packed;
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            region.dirty = true;
+            self.revision += 1;
+        }
+    }
+
     /// Writes one scanned chunk's 256 columns (`z * 16 + x`). True when anything changed.
     /// `tint` is left as it was when None.
     pub fn put_chunk(
@@ -721,7 +751,7 @@ impl Legend {
     }
 }
 
-fn parse_name(name: &str) -> Option<(i32, i32)> {
+pub(crate) fn parse_name(name: &str) -> Option<(i32, i32)> {
     let mut parts = name.strip_prefix("r.")?.strip_suffix(".bin")?.split('.');
     let key = (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
     parts.next().is_none().then_some(key)

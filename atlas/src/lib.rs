@@ -12,6 +12,10 @@ mod compass;
 mod explore;
 mod export;
 mod faces;
+mod far;
+mod preview_sample;
+mod preview_clear;
+mod reset;
 mod gfx;
 mod icons;
 mod mapscreen;
@@ -347,6 +351,7 @@ fn settings() -> Vec<SettingSpec> {
         let key = format!("overlay_{}", slot.overlay.id());
         list.push(SettingSpec::toggle(key.clone(), label(&key), false));
     }
+    list.push(choice(reset::KEY, &["reset", "confirm"], 0));
     list
 }
 
@@ -409,6 +414,9 @@ pub(crate) struct State {
     dim_info: DimInfo,
     /// The top of each column: in the Nether, the top of its roof.
     surface: Store,
+    far: far::FarMap,
+    preview_clear: Option<preview_clear::ClearPreview>,
+    reset: reset::Reset,
     /// The cave layer of `band`, open while it is shown.
     cave: Store,
     /// The cave layers left last, by band, still in memory.
@@ -526,6 +534,9 @@ impl Default for State {
             dim: String::new(),
             dim_info: DimInfo::default(),
             surface: Store::keeping(64),
+            far: far::FarMap::default(),
+            preview_clear: None,
+            reset: Default::default(),
             cave: Store::keeping(16),
             spare: Vec::new(),
             legend: Legend::default(),
@@ -689,26 +700,19 @@ impl State {
         }
     }
 
-    /// Writes up to `budget` changed regions of each layer; with no limit, as many as there is
-    /// time for until `until`, the retired layers' too. A hook call that runs past 100 ms is
-    /// cut off by the game and the mod stopped: the hooks that follow write what is left.
-    fn save(&mut self, host: &dyn ClientHost, budget: usize) {
+    /// Spend the unload deadline on explored terrain before regenerable previews.
+    fn save_before_unload(&mut self, host: &dyn ClientHost) {
         self.save_legend(host);
-        if self.legend.dirty {
-            return;
-        }
-        if budget != usize::MAX {
-            self.surface.save(budget);
-            self.cave.save(budget);
-            return;
-        }
-        while host.millis() < self.until {
-            let spare: usize = self.spare.iter_mut().map(|(_, s)| s.save(1)).sum();
-            if self.surface.save(1) + self.cave.save(1) + spare == 0 {
-                break;
+        if !self.legend.dirty {
+            for store in [&mut self.surface, &mut self.cave].into_iter()
+                .chain(self.spare.iter_mut().map(|(_, store)| store)) {
+                while host.millis() < self.until && store.save(1) != 0 {}
             }
         }
         self.flush_retired(host);
+        for store in [&mut self.far.cache, &mut self.far.fine] {
+            while host.millis() < self.until && store.save(1) != 0 {}
+        }
     }
 
     /// Keeps `store`'s changed regions to be written by the following hook calls. They use
@@ -722,13 +726,24 @@ impl State {
 
     /// Writes regions of the retired layers, one at a time, until `until`.
     fn flush_retired(&mut self, host: &dyn ClientHost) {
-        while let Some(store) = self.retired.first_mut() {
-            if host.millis() >= self.until {
-                return;
-            }
+        let mut index = 0;
+        while index < self.retired.len() && host.millis() < self.until {
+            let store = &mut self.retired[index];
             if store.save(1) == 0 {
-                self.retired.remove(0);
+                if store.dirty() {
+                    // Retry this store on the next call; let other folders save now.
+                    index += 1;
+                } else {
+                    self.retired.remove(index);
+                }
             }
+        }
+    }
+
+    fn retire_preview(&mut self) {
+        let previous = std::mem::take(&mut self.far);
+        for store in [previous.cache, previous.fine] {
+            if store.dirty() { self.retired.push(store); }
         }
     }
 
@@ -746,7 +761,10 @@ impl State {
         for (_, store) in std::mem::take(&mut self.spare) {
             self.retire(store);
         }
+        self.preview_clear = None;
+        self.retire_preview();
         self.flush_retired(host);
+        self.soft = minimap::Soft::default();
         self.scan_surface.clear();
         self.scan_cave.clear();
         self.legend = Legend::default();
@@ -849,6 +867,8 @@ impl State {
             None if self.dim == waypoints::NETHER => DimInfo { ceiling: true, roof: 128, skylight: false },
             None => DimInfo::default(),
         };
+        self.preview_clear = None;
+        self.soft = minimap::Soft::default();
         self.scan_surface.clear();
         self.scan_cave.clear();
         let surface = self.surface.take();
@@ -858,6 +878,7 @@ impl State {
         for (_, store) in std::mem::take(&mut self.spare) {
             self.retire(store);
         }
+        self.retire_preview();
         self.band = None;
         self.underground = false;
         self.under_ticks = 0;
@@ -866,6 +887,13 @@ impl State {
         self.radar.clear();
         self.export = None;
         if let Some(dir) = self.dim_dir() {
+            match preview_clear::ClearPreview::new(&dir) {
+                Ok(job) => {
+                    self.preview_clear = Some(job);
+                    self.advance_preview_clear(host);
+                }
+                Err(e) => self.note(format!("Could not open LOD cache ({e})")),
+            }
             self.surface = self.reopen(host, dir, 64);
         }
     }
@@ -1276,9 +1304,16 @@ impl Hooks for Atlas {
         }
     }
 
+    fn setting_changed(&self, host: &mut dyn ClientHost, event: &mut mod_api::SettingChangedEvent<'_>) {
+        if event.mod_id == ID && event.key == reset::KEY && let Ok(mut state) = self.state.try_lock() {
+            state.reset_button(host);
+        }
+    }
+
     fn client_tick_post(&self, host: &mut dyn ClientHost, _: &mut ClientTickPostEvent) {
         let Ok(mut guard) = self.state.try_lock() else { return };
         let st = &mut *guard;
+        if st.resetting(host) { return; }
         let began = if TEST { host.millis() } else { 0 };
         let mut mk = Marks::new(host);
         st.until = host.millis() + TICK_WORK_MS;
@@ -1385,6 +1420,14 @@ impl Hooks for Atlas {
             if TEST {
                 st.probe.save_ms = st.probe.save_ms.max(host.millis() - before);
             }
+        }
+        if st.scan_surface.tick.is_multiple_of(20) && host.millis() < st.until {
+            let (first, second) = if st.scan_surface.tick.is_multiple_of(40) {
+                (&mut st.far.fine, &mut st.far.cache)
+            } else {
+                (&mut st.far.cache, &mut st.far.fine)
+            };
+            if first.save(1) == 0 && host.millis() < st.until { second.save(1); }
         }
         st.flush_retired(host);
         mk.mark(host, "save");
@@ -1516,6 +1559,8 @@ impl Hooks for Atlas {
     }
 
     fn register_client_commands(&self, _: &mut dyn ClientHost, event: &mut RegisterClientCommandsEvent<'_>) {
+        event.commands.push(Command::new("atlas png"));
+        event.commands.push(Command::new("atlas probe [coords:text]"));
         event.commands.push(Command::new("atlas import [entry:word]"));
         event.commands.push(Command::new("atlas add <waypoint:text>"));
     }
@@ -1524,6 +1569,24 @@ impl Hooks for Atlas {
     /// [dimension]`: a waypoint at those coordinates (`~` for the player's own).
     fn command(&self, host: &mut dyn ClientHost, event: &mut CommandEvent<'_>) -> Flow {
         let line = event.command.trim_start_matches('/').trim();
+        if line == "atlas png" {
+            if let Ok(mut st) = self.state.try_lock() { st.start_export(); }
+            return Flow::Cancel;
+        }
+        if let Some(args) = line.strip_prefix("atlas probe").filter(|s| s.is_empty() || s.starts_with(' ')) {
+            let Ok(mut guard) = self.state.try_lock() else { return Flow::Cancel };
+            let st = &mut *guard;
+            let mut words = args.split_whitespace();
+            let point = if args.trim().is_empty() { st.far.gap } else {
+                words.next().and_then(|v| v.parse::<i32>().ok())
+                    .zip(words.next().and_then(|v| v.parse::<i32>().ok())).filter(|_| words.next().is_none())
+            };
+            let text = if st.world.is_none() { "[Atlas] Join a world first".into() }
+                else if let Some((x,z))=point { st.far.probe(host,&st.surface,&st.dim,x,z) }
+                else { "[Atlas] Open the surface map with the gap in view, or use /atlas probe <x> <z>".into() };
+            let _ = host.chat_line(Text::literal(text));
+            return Flow::Cancel;
+        }
         if let Some(args) = line.strip_prefix("atlas add").filter(|a| a.is_empty() || a.starts_with(' ')) {
             let Ok(mut st) = self.state.try_lock() else { return Flow::Cancel };
             let (Some(player), true) = (st.player, st.world.is_some()) else { return Flow::Cancel };
@@ -1571,6 +1634,7 @@ impl Hooks for Atlas {
     fn render_frame_pre(&self, host: &mut dyn ClientHost, event: &mut RenderFramePreEvent) {
         let Ok(mut guard) = self.state.try_lock() else { return };
         let st = &mut *guard;
+        if st.resetting(host) { return; }
         if st.world.is_none() {
             return;
         }
@@ -1608,6 +1672,7 @@ impl Hooks for Atlas {
             st.close = false;
         }
         mk.mark(host, "anim");
+        st.advance_preview_clear(host);
         if host.millis() < st.until {
             st.surface.pump(1);
             st.cave.pump(1);
@@ -1887,8 +1952,8 @@ impl Hooks for Atlas {
     fn client_level_unload(&self, host: &mut dyn ClientHost, _: &mut ClientLevelUnloadEvent<'_>) {
         if let Ok(mut st) = self.state.try_lock() {
             st.until = host.millis() + CLOSE_WORK_MS;
-            st.save(host, usize::MAX);
             st.save_waypoints(host);
+            st.save_before_unload(host);
         }
     }
 
@@ -1970,3 +2035,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod save_tests;

@@ -1,4 +1,12 @@
-# World Atlas (`world_atlas`) 0.4.1
+# World Atlas 0.5.0
+
+Built for Horizon Nightly `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be`.
+
+## Surface detail
+
+The minimap and full-screen surface map fill unsurveyed areas with a preview of the terrain already available to the client. At any one location, the regular survey takes priority. Outside its coverage Atlas samples resident chunk columns and Horizon’s ready LOD tiles. At close zoom a ready tile can supply one- or two-block samples. On a remote server the preview extends only as far as the terrain supplied to the client.
+
+Atlas revisits chunks in outward square rings around the player, or around the view centre when the map is panned away. When finer tiles arrive, neighbouring chunks covered by the tile can refine together. Atlas stores both ordinary and fine preview samples for later visits. Cave maps and PNG exports use the regular survey. Use `/atlas probe <x> <z>` to inspect the available tile level and cached sample width at a position.
 
 A client-side wasm mod for Horizon: a minimap, a full-screen world map of everything you have
 explored (surface, cave layers, the Nether under and over its roof), an entity radar, waypoints
@@ -94,7 +102,8 @@ there (see "Moving from my_map").
     see limits). **Death** as before.
 - **Biome colours** (on by default): grass, leaves and water in the colour the game tints them
   with where they are, instead of a map item's one green and one blue.
-- **PNG**: writes everything explored on the shown layer of this dimension to
+- In **Options > Mods > World Atlas > Config**, click **World Atlas data: Reset...**, then **Confirm deletion** to reset the mod. This permanently erases all Atlas data for every local world, server and dimension, including terrain, cave and LOD maps, waypoints, saved seeds and PNG exports. Atlas settings and key bindings return to their defaults. Leaving the settings page after the first click cancels confirmation. An interrupted deletion resumes on the next start. Horizon may keep empty data folders and store default settings explicitly.
+- The **PNG** button or **`/atlas png`** writes everything explored on the shown layer of this dimension to
   `horizon-mod-data/world_atlas/export/<world>-<dimension>-<layer>.png` in the game folder; the path is
   shown on the map and in chat.
 - **Explore overlays** (from `mods/atlas-explore`): chunk and region **grid**; **slime chunks**
@@ -156,6 +165,7 @@ direction arrow (off), compass bar (off). The explore overlays and the structure
   - Region format `MMR2` (0.3): colour, depth, height, then a tint plane and a biome per 4 x 4
     cell. `MMR1` files (0.1, 0.2) are read and written back as `MMR2` when they change; 0.2 cannot
     read `MMR2`, so going back to 0.2 means going back to a copy.
+  - `<dimension>/preview_v2/` and `<dimension>/preview_fine/` hold ordinary and fine surface preview samples separately from explored terrain.
 - `export/*.png`, `explore.txt`.
 
 ### Moving from Atlas 0.4.0 (`atlas`)
@@ -175,7 +185,7 @@ its name.
 
 ### Moving from my_map
 
-Copy `horizon-mod-data/my_map` to `horizon-mod-data/world_atlas`, put `mod.atlas:true` in
+Copy `horizon-mod-data/my_map` to `horizon-mod-data/world_atlas`, put `mod.world_atlas:true` in
 `horizon-mods.txt` instead of `mod.my_map:true`. Two things to know:
 
 - **The first time a world opens the game says "Missing mods: 1 (my_map)"** and warns about removed
@@ -294,11 +304,22 @@ Copy `horizon-mod-data/my_map` to `horizon-mod-data/world_atlas`, put `mod.atlas
 
 ## Building and testing
 
+Use the same Horizon checkout for the API, build tool and Wasm runtime. From an empty working directory with Git, Cargo and rustup installed:
+
 ```sh
-cargo horizon-mod build --wasm
-cargo horizon-mod check target/horizon-mod/world_atlas.hmod
-cargo test     # 32 tests: formats, 0.2 files, drag, glide, slide, PNG, …
+git clone https://github.com/horizon-rust/horizon.git horizon
+git -C horizon checkout --detach 11cd4438f756aa5ed1fb90802dfde0cf7a9e38be
+git clone --branch v0.5.0 https://github.com/HellOwhatAs/atlas.git horizon/atlas-lod
+cd horizon
+cargo build --locked -p cargo-horizon-mod
+cd atlas-lod/atlas
+cargo test --locked --lib
+cargo test --manifest-path src/atlas-explore/Cargo.toml
+../../target/debug/cargo-horizon-mod horizon-mod build --wasm
+../../target/debug/cargo-horizon-mod horizon-mod check target/horizon-mod/world_atlas.hmod
 ```
+
+The output is `target/horizon-mod/world_atlas.hmod`. To rebuild from a downloaded package, extract it into `horizon/atlas-lod/atlas/` in the same pinned checkout; the seed library is included under `src/atlas-explore/`.
 
 `TEST` in `src/lib.rs` (off in the shipped build) turns on `src/probe.rs`: it writes `probe.log`
 (what the reads answer, upload and paint times, hook times, a drag followed frame by frame) and

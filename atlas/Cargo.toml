@@ -1,16 +1,13 @@
 [package]
 name = "mod-atlas"
-version = "0.4.1"
+version = "0.5.0"
 edition = "2024"
 
 [dependencies]
-# The pinned SDK's API crate, fetched into .horizon/sdk/ by any `cargo horizon-mod` command (the
-# launcher builds against its own copy of the same build). Any other registry dependency must be
-# pinned with `horizon-launcher native-lock .` before building.
-horizon-mod-api = { path = ".horizon/sdk/api/crates/horizon-mod-api" }
-# Seed maths for the explore overlays: a sibling crate with no dependencies of its own.
-atlas-explore = { path = "../atlas-explore" }
+horizon-mod-api = { path = "../../crates/horizon-mod-api" }
+atlas-explore = { path = "src/atlas-explore" }
 
-# The SDK build this mod is made for: `cargo horizon-mod update` moves it.
 [package.metadata.horizon]
-sdk = "0a875da91dbb0fdcb7ba8c42c11341aa229af51a"
+sdk = "11cd4438f756aa5ed1fb90802dfde0cf7a9e38be"
+
+[workspace]

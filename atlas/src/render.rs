@@ -40,6 +40,12 @@ impl Default for Palette {
     }
 }
 
+impl Palette {
+    pub fn shaded(&self, color: u8, height: i16, north: i16, depth: u8, parity: i32, step: i32) -> [u8; 4] {
+        self.0[color as usize][brightness(color, height, north, depth, parity, step)]
+    }
+}
+
 /// One biome tint as the map shows it: for grass, for plants and for water, each in the three
 /// brightnesses.
 pub type Tints = [[[u8; 4]; 3]; 3];
@@ -82,7 +88,7 @@ fn brightness(color: u8, height: i16, north: i16, depth: u8, parity: i32, step: 
         };
     }
     // (height - north) * 4 / (scale + 4) + (parity - 0.5) * 0.4, in tenths.
-    let diff = i32::from(height - north) * 40 / (step + 4) + parity * 4 - 2;
+    let diff = (i32::from(height) - i32::from(north)) * 40 / (step + 4) + parity * 4 - 2;
     if diff > 6 {
         2
     } else if diff < -6 {

@@ -1,0 +1,102 @@
+name: Publish World Atlas
+
+on:
+  push:
+    branches: [main]
+    paths: [atlas/horizon-mod.toml]
+  workflow_dispatch:
+
+concurrency: publish-world-atlas
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+      sdk: ${{ steps.package.outputs.sdk }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: source
+          persist-credentials: false
+      - id: package
+        name: Read the release version and Horizon SDK pin
+        working-directory: source/atlas
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import re, tomllib
+          from pathlib import Path
+          cargo = tomllib.loads(Path("Cargo.toml").read_text())
+          mod = tomllib.loads(Path("horizon-mod.toml").read_text())
+          version = mod["version"]
+          sdk = cargo["package"]["metadata"]["horizon"]["sdk"]
+          assert version == cargo["package"]["version"] and re.fullmatch(r"\d+\.\d+\.\d+", version)
+          assert re.fullmatch(r"[0-9a-f]{40}", sdk)
+          print(f"version={version}")
+          print(f"sdk={sdk}")
+          PY
+      - uses: actions/checkout@v4
+        with:
+          repository: horizon-rust/horizon
+          ref: ${{ steps.package.outputs.sdk }}
+          path: horizon
+          persist-credentials: false
+      - name: Set up the pinned toolchain
+        run: |
+          mv source horizon/atlas-lod
+          rust=$(cat horizon/tools/ci/rust-version)
+          rustup toolchain install "$rust" --profile minimal --component rust-src --target wasm32-unknown-unknown
+          echo "RUSTUP_TOOLCHAIN=$rust" >> "$GITHUB_ENV"
+      - name: Build Horizon's packaging tool
+        working-directory: horizon
+        run: cargo build --locked -p cargo-horizon-mod
+      - name: Test and package the mod
+        working-directory: horizon/atlas-lod/atlas
+        env:
+          SDK: ${{ steps.package.outputs.sdk }}
+          VERSION: ${{ steps.package.outputs.version }}
+        run: |
+          cargo test --locked --lib
+          cargo test --locked --manifest-path src/atlas-explore/Cargo.toml
+          tool=../../target/debug/cargo-horizon-mod
+          "$tool" horizon-mod build --wasm
+          "$tool" horizon-mod check target/horizon-mod/world_atlas.hmod
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cp target/horizon-mod/world_atlas.hmod "$GITHUB_WORKSPACE/dist/world_atlas-${VERSION}-horizon-${SDK:0:7}.hmod"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: world-atlas
+          path: dist/*.hmod
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: world-atlas
+          path: dist
+      - name: Publish the package at the versioned commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+          SDK: ${{ needs.build.outputs.sdk }}
+        run: |
+          tag="v$VERSION"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists."
+            exit 0
+          fi
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          World Atlas draws distant surface terrain from Horizon's LOD tiles and refines the map as finer samples arrive. Explored terrain takes priority. Cave layers and PNG exports use the explored survey.
+
+          Download the .hmod for Horizon client \`${SDK:0:7}\` and place it in your instance's \`horizon-mods/\` folder. When upgrading, replace the previous World Atlas package. Existing maps and waypoints carry over.
+          EOF
+          gh release create "$tag" dist/*.hmod --target "$GITHUB_SHA" --title "World Atlas $VERSION" --notes-file "$RUNNER_TEMP/notes.md"

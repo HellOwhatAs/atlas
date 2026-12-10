@@ -1,4 +1,4 @@
-//! "PNG" on the world map: everything explored on the shown layer of this dimension, written
+//! The PNG button and /atlas png export everything explored on the shown layer of this dimension
 //! as one picture into the mod's data folder, a few rows a frame.
 use mod_api::{ClientHost, ConfigPath, DATA_FILE_MAX};
 
