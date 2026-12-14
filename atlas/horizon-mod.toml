@@ -1,6 +1,6 @@
 id = "world_atlas"
 name = "World Atlas"
-version = "0.5.1"
+version = "0.5.2"
 description = "A client-side map for Horizon that previews distant terrain from LOD tiles, refines it as detail arrives, and remembers explored maps and waypoints."
 authors = ["publicusr", "HellOwhatAs"]
 # A wasm mod: Rust in src/, built to mod.wasm by `cargo horizon-mod build --wasm` against the SDK build Cargo.toml pins, beside data/ and assets/.
@@ -10,5 +10,5 @@ side = "client"
 capabilities = ["registries"]
 
 [wasm]
-sha512 = "8a5a892546f4f8c6f2290ed672d6f665d2e7febbaeb06d45b90762385302d9ecb33cf8216184d4b04924a58480bb019ef06f894df755697a6cf9c5bf1d7cff37"
+sha512 = "f1fb84388e4663a17ce542344e61b29fb52958295e3996bd2761f44d7dce3320e9940f6435bb62b7595da1f4a48ab1ef4a0b236182b3229d670188c6646fbe7f"
 toolchain = "1.99.1 58cf8f9c35b355199727627d07ae34a4e2846d67"

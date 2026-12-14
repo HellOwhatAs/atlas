@@ -92,9 +92,9 @@ This fork builds on [publicusr’s World Atlas](https://github.com/publicusr/atl
 
 ## Install
 
-**0.5.1 has been tested with Horizon Nightly `11cd443`.** The release filename includes the client build. The same WebAssembly package is used on all client platforms.
+**World Atlas 0.5.2 targets Horizon Nightly 2026-12-13 (`7ec3f5b`).** This build removes the clipboard imports that prevented 0.5.1 from loading on this Nightly. The same WebAssembly package is used on all client platforms.
 
-1. Download [world_atlas-0.5.1-horizon-11cd443.hmod](https://github.com/HellOwhatAs/atlas/releases/download/v0.5.1/world_atlas-0.5.1-horizon-11cd443.hmod) from the [0.5.1 release](https://github.com/HellOwhatAs/atlas/releases/tag/v0.5.1).
+1. Download [world_atlas-0.5.2-horizon-7ec3f5b.hmod](https://github.com/HellOwhatAs/atlas/releases/download/v0.5.2/world_atlas-0.5.2-horizon-7ec3f5b.hmod) from the [0.5.2 release](https://github.com/HellOwhatAs/atlas/releases/tag/v0.5.2).
 2. Open your game folder (launcher → your instance's ⋮ → Open folder) and put the file in the
    `horizon-mods/` folder there. **A new install doesn't have that folder yet: create it yourself**
    (named exactly `horizon-mods`). Don't use `horizon-native-mods/`: World Atlas isn't a native mod, and the
@@ -103,7 +103,7 @@ This fork builds on [publicusr’s World Atlas](https://github.com/publicusr/atl
    (create the file if it isn't there).
 4. Restart the game.
 
-To upgrade from World Atlas 0.4.1, replace the old `.hmod` while the game is closed. The mod ID and existing map folders carry over.
+To upgrade from World Atlas 0.4.1 or later, close the game and replace the old `.hmod`. Keep only one World Atlas package in `horizon-mods/`. Your maps, waypoints, LOD previews and settings carry over.
 
 To start over, open **Options → Mods → World Atlas → Config**. Choose **World Atlas data → Reset...**, then **Confirm deletion**. This clears Atlas maps, waypoints, saved seeds and exports for all local worlds and servers and restores Atlas settings and key bindings.
 

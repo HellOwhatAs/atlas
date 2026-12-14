@@ -761,8 +761,13 @@ fn check(host: &dyn ServerHost, level: mod_api::LevelRef, set: SetId, at: [i32; 
 mod tests {
     use super::*;
 
+    // Both world changes and region lookups use SHARED.try_lock(). Give each test
+    // exclusive access so another test cannot make it skip the operation under test.
+    static WORLD_TEST: Mutex<()> = Mutex::new(());
+
     #[test]
     fn a_left_world_lets_no_seed_through() {
+        let _guard = WORLD_TEST.lock().unwrap();
         let mut ex = Explore::default();
         ex.enter();
         let world = SHARED.lock().unwrap().world;
@@ -831,6 +836,7 @@ mod tests {
 
     #[test]
     fn a_typed_seed_gives_markers_for_a_region() {
+        let _guard = WORLD_TEST.lock().unwrap();
         let mut ex = Explore { seed: Some((42, false)), ..Explore::default() };
         let mut budget = 1;
         let first = ex.region((Dimension::Overworld, 0, 0), &mut budget).len();

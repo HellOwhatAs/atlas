@@ -63,6 +63,16 @@ jobs:
           tool=../../target/debug/cargo-horizon-mod
           "$tool" horizon-mod build --wasm
           "$tool" horizon-mod check target/horizon-mod/world_atlas.hmod
+          # The package checker validates metadata. The client also rejects forbidden imports.
+          node <<'JS'
+          const wasm = new WebAssembly.Module(require("node:fs").readFileSync("mod.wasm"));
+          const denied = new Set(["ClientHost::clipboard_text", "ClientHost::set_clipboard_text"]);
+          for (const {module, name} of WebAssembly.Module.imports(wasm)) {
+            if (module === "horizon" && denied.has(name.split("#")[0])) {
+              throw new Error(`Horizon cannot load this Wasm import: ${name}`);
+            }
+          }
+          JS
           mkdir -p "$GITHUB_WORKSPACE/dist"
           cp target/horizon-mod/world_atlas.hmod "$GITHUB_WORKSPACE/dist/world_atlas-${VERSION}-horizon-${SDK:0:7}.hmod"
       - uses: actions/upload-artifact@v4
@@ -95,10 +105,10 @@ jobs:
             exit 0
           fi
           cat > "$RUNNER_TEMP/notes.md" <<EOF
+          World Atlas $VERSION targets Horizon Nightly \`${SDK:0:7}\`. This build omits the system clipboard imports that prevented older packages from loading on Nightly 2026-12-13.
+
+          Close the game and replace the previous World Atlas package in your instance's \`horizon-mods/\` folder. Keep only one copy. Existing maps, waypoints, LOD previews and settings carry over.
+
           World Atlas draws distant surface terrain from Horizon's LOD tiles and refines the map as finer samples arrive. Explored terrain takes priority. Cave layers and PNG exports use the explored survey.
-
-          Snowy grass can show snow cover before you visit. Rivers and oceans use a water colour when only biome information is available. In Options > Mods > World Atlas > Config, use LOD previews to clear the cached distant map for every world and dimension. This preserves explored maps, waypoints and settings.
-
-          Download the .hmod for Horizon client \`${SDK:0:7}\` and place it in your instance's \`horizon-mods/\` folder. When upgrading, replace the previous World Atlas package. Existing maps and waypoints carry over.
           EOF
           gh release create "$tag" dist/*.hmod --target "$GITHUB_SHA" --title "World Atlas $VERSION" --notes-file "$RUNNER_TEMP/notes.md"

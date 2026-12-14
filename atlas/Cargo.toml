@@ -1,6 +1,6 @@
 [package]
 name = "mod-atlas"
-version = "0.5.1"
+version = "0.5.2"
 edition = "2024"
 
 [dependencies]
@@ -8,6 +8,6 @@ horizon-mod-api = { path = "../../crates/horizon-mod-api" }
 atlas-explore = { path = "src/atlas-explore" }
 
 [package.metadata.horizon]
-sdk = "11cd4438f756aa5ed1fb90802dfde0cf7a9e38be"
+sdk = "7ec3f5b46c2cd06bff377e8080bffef3e7edff19"
 
 [workspace]

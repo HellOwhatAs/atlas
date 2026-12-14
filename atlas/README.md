@@ -1,6 +1,8 @@
-# World Atlas 0.5.1
+# World Atlas 0.5.2
 
-Built for Horizon Nightly `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be`.
+Built for Horizon Nightly 2026-12-13 (`7ec3f5b46c2cd06bff377e8080bffef3e7edff19`).
+
+The new SDK omits the two system clipboard imports that caused Horizon to reject the previous Wasm package. Close the game and replace the old World Atlas `.hmod` in `horizon-mods/`. Version 0.5.2 uses the same mod ID, maps, waypoints, LOD caches and settings as 0.5.1.
 
 ## Surface detail
 
@@ -310,14 +312,15 @@ Copy `horizon-mod-data/my_map` to `horizon-mod-data/world_atlas`, put `mod.world
 Use the same Horizon checkout for the API, build tool and Wasm runtime. From an empty working directory with Git, Cargo and rustup installed:
 
 ```sh
-git clone https://github.com/horizon-rust/horizon.git horizon
-git -C horizon checkout --detach 11cd4438f756aa5ed1fb90802dfde0cf7a9e38be
-git clone --branch v0.5.1 https://github.com/HellOwhatAs/atlas.git horizon/atlas-lod
+git clone --depth 1 --branch nightly-source/2026-12-13-7ec3f5b https://github.com/horizon-rust/horizon.git horizon
+git clone --branch v0.5.2 https://github.com/HellOwhatAs/atlas.git horizon/atlas-lod
 cd horizon
+export RUSTUP_TOOLCHAIN="$(cat tools/ci/rust-version)"
+rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rust-src --target wasm32-unknown-unknown
 cargo build --locked -p cargo-horizon-mod
 cd atlas-lod/atlas
 cargo test --locked --lib
-cargo test --manifest-path src/atlas-explore/Cargo.toml
+cargo test --locked --manifest-path src/atlas-explore/Cargo.toml
 ../../target/debug/cargo-horizon-mod horizon-mod build --wasm
 ../../target/debug/cargo-horizon-mod horizon-mod check target/horizon-mod/world_atlas.hmod
 ```
